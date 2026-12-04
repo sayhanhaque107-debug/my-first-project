@@ -1,5 +1,6 @@
 import type { VoiceGender, VoiceLanguage } from "./userPrefs";
 import { resolveGender } from "./userPrefs";
+import { synthesizeEdgeNeural } from "./edgeTtsBrowser";
 import { setHumanOwnsSpeaker, speak as speakBrowser, stopSpeaking } from "./speech";
 
 export type SpeakOpts = {
@@ -10,7 +11,7 @@ export type SpeakOpts = {
 
 type VoiceMap = Record<VoiceLanguage, { female: string; male: string }>;
 
-/** Edge Neural voices — real human-sounding neural TTS only */
+/** Edge Neural voices — ChatGPT-like human neural TTS */
 export const EDGE_VOICES: VoiceMap = {
   "en-US": { female: "en-US-AvaNeural", male: "en-US-AndrewNeural" },
   "en-GB": { female: "en-GB-SoniaNeural", male: "en-GB-RyanNeural" },
@@ -62,7 +63,7 @@ export function stopHumanVoice() {
   stopSpeaking();
 }
 
-async function fetchNeuralClip(
+async function fetchLocalVoiceClip(
   text: string,
   voice: string,
 ): Promise<string | null> {
@@ -101,9 +102,10 @@ function playUrl(url: string, onEnd?: () => void) {
 }
 
 /**
- * Prefer Edge neural via /__voice (local Vite). On published hosting that
- * endpoint is missing — fall back to the best available browser voice so
- * playback is never silent.
+ * Humanoid neural voice (Ava/Andrew family), ChatGPT-like:
+ * 1) local /__voice when Vite plugin is present
+ * 2) browser Edge Neural websocket (works on published host)
+ * 3) last-resort browser speech (never silent)
  */
 export async function speakHuman(text: string, opts: SpeakOpts) {
   const gender = sessionResolvedGender(opts.gender);
@@ -112,18 +114,23 @@ export async function speakHuman(text: string, opts: SpeakOpts) {
   stopSpeaking();
   setHumanOwnsSpeaker(true);
 
-  const url = await fetchNeuralClip(text, voice);
-  if (url) {
-    playUrl(url, opts.onEnd);
+  const local = await fetchLocalVoiceClip(text, voice);
+  if (local) {
+    playUrl(local, opts.onEnd);
     return;
   }
 
-  // Last resort: audible browser voice (published builds have no /__voice).
+  const neural = await synthesizeEdgeNeural(text, voice);
+  if (neural) {
+    playUrl(neural, opts.onEnd);
+    return;
+  }
+
   setHumanOwnsSpeaker(false);
   speakBrowser(text, {
     gender,
     lang: opts.language,
-    rate: 0.94,
+    rate: 0.92,
     onEnd: opts.onEnd,
   });
 }
@@ -135,5 +142,5 @@ export function humanVoiceLabel(
   const g =
     gender === "random" ? "Random" : gender === "male" ? "Male" : "Female";
   const lang = language.split("-")[0].toUpperCase();
-  return `Human · ${g} · ${lang}`;
+  return `Human neural · ${g} · ${lang}`;
 }

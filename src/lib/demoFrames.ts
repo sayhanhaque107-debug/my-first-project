@@ -59,6 +59,7 @@ const INTERNET = ["/guide/ipad-notes-stage.jpg", "/guide/tech-browser.jpg"];
 
 export const PASTA_ACTION_VIDEO = "/guide/pasta-action.webm";
 export const BAKING_ACTION_VIDEO = "/guide/baking-action.webm";
+export const CRAFT_ACTION_VIDEO = "/guide/craft-action.webm";
 /** @deprecated prefer pasta/baking specific clips */
 export const COOKING_ACTION_VIDEO = PASTA_ACTION_VIDEO;
 
@@ -171,11 +172,50 @@ export function usesCookingActionVideo(craftType?: CraftTypeId, topic?: string):
   return isCookingTopic(`${topic ?? ""}`, craftType);
 }
 
-/** Unique action clip per cooking family — never one generic video for all prompts. */
-export function cookingActionSrc(topic?: string): string {
-  const family = cookingFamilyFromTopic(topic ?? "");
-  if (family === "baking") return BAKING_ACTION_VIDEO;
+export function usesContinuousVideo(
+  craftType?: CraftTypeId,
+  topic?: string,
+  mode?: TopicMode,
+): boolean {
+  if (usesCookingActionVideo(craftType, topic)) return true;
+  if (
+    craftType === "paper-star" ||
+    craftType === "origami-ring" ||
+    craftType === "flower" ||
+    craftType === "paper-plane" ||
+    mode === "craft"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** One continuous clip per topic family — no still-jump slideshow. */
+export function continuousActionSrc(
+  craftType?: CraftTypeId,
+  topic?: string,
+  mode?: TopicMode,
+): string {
+  if (usesCookingActionVideo(craftType, topic)) {
+    const family = cookingFamilyFromTopic(topic ?? "");
+    if (family === "baking") return BAKING_ACTION_VIDEO;
+    return PASTA_ACTION_VIDEO;
+  }
+  if (
+    craftType === "paper-star" ||
+    craftType === "origami-ring" ||
+    craftType === "flower" ||
+    craftType === "paper-plane" ||
+    mode === "craft"
+  ) {
+    return CRAFT_ACTION_VIDEO;
+  }
   return PASTA_ACTION_VIDEO;
+}
+
+/** @deprecated use continuousActionSrc */
+export function cookingActionSrc(topic?: string): string {
+  return continuousActionSrc("cooking", topic, "human-demo");
 }
 
 /** Stable per-prompt salt so freeform clips cycle uniquely. */

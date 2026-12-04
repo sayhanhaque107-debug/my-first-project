@@ -17,13 +17,14 @@ import {
 import type { ProblemAnalysis } from "../lib/types";
 import { chapterAt, formatClock } from "../lib/mockPipeline";
 import {
+  continuousActionSrc,
   cookingActionLabel,
-  cookingActionSrc,
   frameAt,
   framePoolFor,
   promptSalt,
   studioBackground,
   uniquePool,
+  usesContinuousVideo,
   usesCookingActionVideo,
 } from "../lib/demoFrames";
 import {
@@ -75,7 +76,6 @@ export function LongFormPlayer({
   const [chromeVisible, setChromeVisible] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [started, setStarted] = useState(false);
-  const [cutTick, setCutTick] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastTs = useRef<number | null>(null);
@@ -94,12 +94,11 @@ export function LongFormPlayer({
       ),
     [topicMode, category, title, craftType, salt],
   );
-  const frame = frameAt(pool, pos.index, pos.beatIndex + cutTick, salt);
+  const frame = frameAt(pool, pos.index, pos.beatIndex, salt);
   const bg = studioBackground(topicMode, craftType, title);
   const cookingVideo = usesCookingActionVideo(craftType, title);
-  const actionSrc = cookingActionSrc(title);
-  // Alternate action video with face stills so faces stay visible + motion unique
-  const showActionClip = cookingVideo && cutTick % 2 === 1;
+  const continuousVideo = usesContinuousVideo(craftType, title, topicMode);
+  const actionSrc = continuousActionSrc(craftType, title, topicMode);
   const actionChip = cookingActionLabel(
     pos.chapter.title,
     pos.beat.annotation,
@@ -117,24 +116,20 @@ export function LongFormPlayer({
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
-  // Cooking: keep motion alive with timed still cuts + looping action video
-  useEffect(() => {
-    if (!playing) return;
-    const id = window.setInterval(() => setCutTick((t) => t + 1), 2200);
-    return () => window.clearInterval(id);
-  }, [playing]);
-
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !cookingVideo) return;
-    v.src = actionSrc;
-    v.load();
-    if (playing && showActionClip) {
+    if (!v || !continuousVideo) return;
+    if (v.getAttribute("data-src") !== actionSrc) {
+      v.setAttribute("data-src", actionSrc);
+      v.src = actionSrc;
+      v.load();
+    }
+    if (playing) {
       void v.play().catch(() => undefined);
     } else {
       v.pause();
     }
-  }, [playing, cookingVideo, actionSrc, showActionClip]);
+  }, [playing, continuousVideo, actionSrc]);
 
   useEffect(() => {
     if (!playing) {
@@ -263,46 +258,41 @@ export function LongFormPlayer({
       onClick={bumpChrome}
     >
       <div className="theater-stage" style={{ backgroundImage: `url(${bg})` }}>
-        {cookingVideo && (
+        {continuousVideo ? (
           <video
             ref={videoRef}
-            className={`theater-action-video${showActionClip ? " is-on" : " is-off"}`}
+            className="theater-action-video is-on"
             src={actionSrc}
             muted
             loop
             playsInline
             poster={frame}
           />
-        )}
-        <AnimatePresence mode="wait">
-          {(!cookingVideo || !showActionClip) && (
+        ) : (
+          <AnimatePresence mode="wait">
             <motion.img
-              key={`${frame}-${cutTick}`}
-              className={`theater-frame mode-${topicMode}${cookingVideo ? " face-forward" : ""}`}
+              key={frame}
+              className={`theater-frame mode-${topicMode}`}
               src={frame}
               alt=""
-              initial={{ opacity: 0.35, scale: 1.04 }}
+              initial={{ opacity: 0.4, scale: 1.02 }}
               animate={{
                 opacity: 1,
-                scale: playing ? 1.06 : 1,
-                x: playing ? [0, -5, 4, 0] : 0,
-                y: playing ? [0, 3, -3, 0] : 0,
+                scale: playing ? 1.04 : 1,
               }}
               exit={{ opacity: 0 }}
               transition={{
-                opacity: { duration: 0.35 },
+                opacity: { duration: 0.6 },
                 scale: {
-                  duration: 2.0,
+                  duration: 8,
                   repeat: playing ? Infinity : 0,
                   repeatType: "mirror",
                 },
-                x: { duration: 2.8, repeat: playing ? Infinity : 0, ease: "easeInOut" },
-                y: { duration: 2.4, repeat: playing ? Infinity : 0, ease: "easeInOut" },
               }}
               draggable={false}
             />
-          )}
-        </AnimatePresence>
+          </AnimatePresence>
+        )}
 
         {(cookingVideo || craftType === "cooking") && (
           <div className="action-chip" aria-live="polite">

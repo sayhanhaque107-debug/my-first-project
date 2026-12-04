@@ -46,7 +46,7 @@ export function speak(
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.rate = opts?.rate ?? 0.92;
-  u.pitch = opts?.gender === "male" ? 0.92 : 1.05;
+  u.pitch = opts?.gender === "male" ? 0.95 : 1.02;
   u.lang = opts?.lang ?? "en-US";
   const voices = window.speechSynthesis.getVoices();
   const lang = opts?.lang ?? "en-US";
@@ -59,8 +59,15 @@ export function speak(
     voices.find(
       (v) =>
         v.lang.toLowerCase().startsWith(lang.toLowerCase()) &&
-        /Neural|Google|Premium|Natural/i.test(v.name) &&
+        /Google|Natural|Neural|Premium|Enhanced|Microsoft Ava|Microsoft Andrew|Samantha/i.test(
+          v.name,
+        ) &&
         genderHint.test(v.name),
+    ) ||
+    voices.find(
+      (v) =>
+        v.lang.toLowerCase().startsWith(lang.toLowerCase()) &&
+        /Google|Natural|Neural|Premium|Enhanced/i.test(v.name),
     ) ||
     voices.find(
       (v) =>

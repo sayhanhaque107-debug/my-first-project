@@ -27,11 +27,11 @@ type GuideKind = "gpu" | "roblox" | "generic";
 type Phase = "terms" | "goal" | "consent" | "active" | "ended";
 
 const GPU_STEPS = [
-  "In Chrome, open a new tab and go to your GPU maker’s driver site",
-  "Search your exact graphics card model",
-  "Download the official driver for your OS",
-  "Run the installer from your Downloads folder",
-  "Restart when prompted, then confirm the new driver version",
+  "In Chrome, open only the official GPU maker site (NVIDIA / AMD / Intel)",
+  "Search your exact graphics card model on that official site",
+  "Before downloading: check the URL is https and the publisher is official — random websites can ship viruses",
+  "Download the official driver only. Never run .exe/.msi from unknown blogs or “free driver” ads",
+  "Restart when prompted, then confirm the new driver version in Settings",
 ];
 
 const ROBLOX_GAMES = [
@@ -62,8 +62,10 @@ export function ScreenControl() {
   );
   const [liabilityAck, setLiabilityAck] = useState(false);
   const [ageAck, setAgeAck] = useState(false);
+  const [downloadRiskAck, setDownloadRiskAck] = useState(false);
   const [shareAck, setShareAck] = useState(false);
   const [controlAck, setControlAck] = useState(false);
+  const [downloadAgreed, setDownloadAgreed] = useState(false);
   const [duration, setDuration] = useState(60);
   const [remaining, setRemaining] = useState(60);
   const [step, setStep] = useState(0);
@@ -76,8 +78,8 @@ export function ScreenControl() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const canAcceptTerms = liabilityAck && ageAck;
-  const canStart = shareAck && controlAck;
+  const canAcceptTerms = liabilityAck && ageAck && downloadRiskAck;
+  const canStart = shareAck && controlAck && downloadAgreed;
   const selected = DURATIONS.find((d) => d.sec === duration) ?? DURATIONS[0];
   const roblox = ROBLOX_GAMES.find((g) => g.id === robloxGame) ?? ROBLOX_GAMES[0];
 
@@ -224,18 +226,18 @@ export function ScreenControl() {
       setStep(0);
       setPhase("active");
 
-      // Open real Chrome destinations for the task
-      if (guideKind === "gpu") {
+      // Destinations / files only after download agreement (consent gate)
+      if (downloadAgreed && guideKind === "gpu") {
         openChromeUrl("https://www.nvidia.com/Download/index.aspx");
-      } else if (guideKind === "roblox") {
+      } else if (downloadAgreed && guideKind === "roblox") {
         openChromeUrl("https://create.roblox.com/");
         downloadTextFile(
           `${roblox.scaffold}-Bootstrap.server.lua`,
-          `-- ${roblox.label} starter (Helper.AI)\nprint("Bootstrap for ${roblox.label}")\n`,
+          `-- ${roblox.label} starter (Helper.AI)\n-- Plain text only. Review before use.\nprint("Bootstrap for ${roblox.label}")\n`,
         );
         downloadTextFile(
           `${roblox.scaffold}-ClientBoot.client.lua`,
-          `-- ${roblox.label} client boot\nprint("Client ready")\n`,
+          `-- ${roblox.label} client boot\n-- Plain text only. Review before use.\nprint("Client ready")\n`,
         );
       }
     } catch {
@@ -292,6 +294,16 @@ export function ScreenControl() {
                 <li>Use Google Chrome for the best screen-share experience.</li>
                 <li>You can end a session anytime; the timer also stops sharing.</li>
               </ul>
+              <p>
+                <strong>Downloads &amp; installs (virus risk):</strong> Files and installers
+                from the web can contain malware. Helper may open official sites or offer
+                small starter text files. You must only download from{" "}
+                <em>official</em> publishers (for example NVIDIA/AMD/Intel or Roblox Create).
+                Never install software from pop-ups, “driver updater” ads, cracked tools, or
+                unknown mirrors. Scan downloads with your OS security tools. You alone choose
+                what to install; Helper.AI is not liable for viruses, ransomware, or damage
+                from anything you download or run.
+              </p>
             </div>
             <div className="consent-box" style={{ marginTop: "1rem" }}>
               <label className="consent-check">
@@ -312,6 +324,18 @@ export function ScreenControl() {
                   onChange={(e) => setAgeAck(e.target.checked)}
                 />
                 <span>I confirm I am 9 or older and will keep requests wholesome.</span>
+              </label>
+              <label className="consent-check">
+                <input
+                  type="checkbox"
+                  checked={downloadRiskAck}
+                  onChange={(e) => setDownloadRiskAck(e.target.checked)}
+                />
+                <span>
+                  I understand web downloads/installers can be viruses. I will only use{" "}
+                  <strong>official</strong> sites, will not run unknown files, and accept
+                  full responsibility for anything I download or install.
+                </span>
               </label>
             </div>
             <div className="actions-row">
@@ -500,6 +524,20 @@ export function ScreenControl() {
                   overlays and page opens until the timer ends. I can stop anytime.
                 </span>
               </label>
+              <label className="consent-check">
+                <input
+                  type="checkbox"
+                  checked={downloadAgreed}
+                  onChange={(e) => setDownloadAgreed(e.target.checked)}
+                />
+                <span>
+                  <strong>Download &amp; install agreement:</strong> I agree Helper may open
+                  official download pages or save plain-text starter files. I will treat every
+                  installer as potentially dangerous, verify the publisher, refuse unknown
+                  sites/ads, and accept that Helper.AI is not responsible for malware or damage
+                  from downloads I choose to run.
+                </span>
+              </label>
             </div>
 
             {shareError && (
@@ -539,7 +577,8 @@ export function ScreenControl() {
               <li>Chrome’s share picker — choose a Chrome tab or window</li>
               <li>Your real Chrome screen live inside Helper</li>
               <li>Step bubbles + spoken guidance on what to click</li>
-              <li>New Chrome tabs opened for drivers / Roblox Create when needed</li>
+              <li>Official sites only for drivers / Roblox Create (after download agreement)</li>
+              <li>Virus warning: never install from random web ads</li>
               <li>Automatic stop when time is up</li>
             </ul>
           </div>
@@ -567,22 +606,22 @@ export function ScreenControl() {
             <div className="actions-row" style={{ justifyContent: "center" }}>
               {phase === "active" ? (
                 <>
-                  {guideKind === "gpu" && (
+                  {guideKind === "gpu" && downloadAgreed && (
                     <button
                       type="button"
                       className="btn btn-ghost"
                       onClick={() => openChromeUrl("https://www.nvidia.com/Download/index.aspx")}
                     >
-                      <ExternalLink size={16} /> NVIDIA drivers
+                      <ExternalLink size={16} /> Official NVIDIA site
                     </button>
                   )}
-                  {guideKind === "roblox" && (
+                  {guideKind === "roblox" && downloadAgreed && (
                     <button
                       type="button"
                       className="btn btn-ghost"
                       onClick={() => openChromeUrl("https://create.roblox.com/")}
                     >
-                      <ExternalLink size={16} /> Open Roblox Create
+                      <ExternalLink size={16} /> Official Roblox Create
                     </button>
                   )}
                   <button
