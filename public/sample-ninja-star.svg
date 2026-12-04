@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#0b1220"/>
+  <text x="80" y="100" fill="#e6f2f7" font-family="sans-serif" font-size="36" font-weight="700">Transforming ninja star — reference</text>
+  <text x="80" y="150" fill="#8ca8b8" font-family="sans-serif" font-size="22">Two square sheets · mirror modules · nest &amp; transform</text>
+  <g transform="translate(640 400)">
+    <polygon points="0,-160 70,-30 160,0 70,30 0,160 -70,30 -160,0 -70,-30" fill="#f0a93b" fill-opacity="0.9"/>
+    <polygon points="0,-90 36,-18 90,0 36,18 0,90 -36,18 -90,0 -36,-18" fill="#07131c" fill-opacity="0.55"/>
+  </g>
+  <rect x="80" y="560" width="420" height="48" rx="12" fill="#122433" stroke="#3ee0c4" stroke-opacity="0.4"/>
+  <text x="100" y="592" fill="#3ee0c4" font-family="sans-serif" font-size="20">How to make a transforming ninja star</text>
+</svg>
