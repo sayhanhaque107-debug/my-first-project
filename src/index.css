@@ -1132,11 +1132,12 @@ img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 18%;
+  object-position: center top;
 }
 
-.theater-frame.mode-human-demo {
-  object-position: center 12%;
+.theater-frame.mode-human-demo,
+.theater-frame.face-forward {
+  object-position: center 8%;
 }
 
 .theater-frame.mode-craft {
@@ -1386,9 +1387,46 @@ kbd {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center 20%;
   z-index: 1;
   filter: saturate(1.05) contrast(1.02);
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+.theater-action-video.is-on {
+  opacity: 1;
+  z-index: 2;
+}
+
+.theater-action-video.is-off {
+  opacity: 0;
+  z-index: 0;
+}
+
+.chrome-live .chrome-canvas {
+  position: relative;
+  min-height: 360px;
+  background: #0a0c10;
+}
+
+.chrome-share-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #0a0c10;
+}
+
+.chrome-share-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mist-dim);
+  font-size: 0.95rem;
 }
 
 .theater-frame.with-video {

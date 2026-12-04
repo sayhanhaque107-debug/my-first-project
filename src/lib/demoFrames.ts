@@ -1,5 +1,6 @@
 import type { CraftTypeId } from "./craftTypes";
 import type { TopicMode } from "./topicMode";
+import { cookingFamilyFromTopic } from "./varietyOptions";
 
 const HANDS = [
   "/guide/step-hands-fold.jpg",
@@ -17,19 +18,49 @@ const FIRST_AID = [
   "/guide/step-firstaid-3.jpg",
 ];
 
-/** Kitchen ACTION stills only — never CPR / medical. */
-const COOKING = [
+/** Pasta / stove cooking — faces first, then action plates. */
+const COOKING_PASTA = [
+  "/guide/demo-chef-face-female.jpg",
+  "/guide/demo-chef-face-male.jpg",
+  "/guide/demo-cooking-instructor.jpg",
+  "/guide/demo-cooking-stove.jpg",
+  "/guide/pasta/chef-stir.jpg",
+  "/guide/pasta/spaghetti-plate.jpg",
+  "/guide/pasta/pasta-bowl.jpg",
+  "/guide/pasta/noodles-dish.jpg",
+  "/guide/pasta/boil-pot.jpg",
+  "/guide/step-cooking-1.jpg",
+  "/guide/step-cooking-2.jpg",
+];
+
+/** Baking / cookies — faces + dough + trays (never pasta plates). */
+const COOKING_BAKING = [
+  "/guide/baking/baker-face.jpg",
+  "/guide/demo-chef-face-female.jpg",
+  "/guide/baking/hands-dough.jpg",
+  "/guide/baking/cookies-tray.jpg",
+  "/guide/baking/cookies-close.jpg",
+  "/guide/baking/cupcakes-decorate.jpg",
+  "/guide/demo-cooking-stove.jpg",
+];
+
+const COOKING_GENERIC = [
+  "/guide/demo-chef-face-male.jpg",
+  "/guide/demo-chef-face-female.jpg",
+  "/guide/demo-cooking-instructor.jpg",
   "/guide/demo-cooking-stove.jpg",
   "/guide/step-cooking-1.jpg",
   "/guide/step-cooking-2.jpg",
   "/guide/step-cooking-3.jpg",
-  "/guide/demo-cooking-instructor.jpg",
 ];
 
 const TECH = ["/guide/tech-browser.jpg", "/guide/ipad-notes-stage.jpg"];
 const INTERNET = ["/guide/ipad-notes-stage.jpg", "/guide/tech-browser.jpg"];
 
-export const COOKING_ACTION_VIDEO = "/guide/cooking-action.webm";
+export const PASTA_ACTION_VIDEO = "/guide/pasta-action.webm";
+export const BAKING_ACTION_VIDEO = "/guide/baking-action.webm";
+/** @deprecated prefer pasta/baking specific clips */
+export const COOKING_ACTION_VIDEO = PASTA_ACTION_VIDEO;
 
 function isCookingTopic(blob: string, craftType?: CraftTypeId): boolean {
   if (craftType === "cooking") return true;
@@ -45,6 +76,13 @@ function isFirstAidTopic(blob: string, craftType?: CraftTypeId): boolean {
   );
 }
 
+function cookingPool(topic?: string): string[] {
+  const family = cookingFamilyFromTopic(topic ?? "");
+  if (family === "baking") return [...COOKING_BAKING];
+  if (family === "pasta") return [...COOKING_PASTA];
+  return [...COOKING_GENERIC];
+}
+
 /**
  * Strict type-lock: cooking never gets first-aid frames (and vice versa).
  * Freeform topics still resolve via craftType + keyword blob.
@@ -58,7 +96,7 @@ export function framePoolFor(
   const blob = `${category ?? ""} ${topic ?? ""} ${craftType ?? ""}`;
 
   if (craftType === "cooking" || isCookingTopic(blob, craftType)) {
-    return [...COOKING];
+    return cookingPool(topic);
   }
   if (craftType === "first-aid" || (mode === "human-demo" && isFirstAidTopic(blob, craftType))) {
     return [...FIRST_AID];
@@ -75,11 +113,25 @@ export function framePoolFor(
     return [...HANDS];
   }
 
-  // custom human-demo without medical/cooking cues: hands + kitchen, NEVER first-aid bleed
   if (mode === "human-demo") {
-    return [...COOKING.slice(0, 2), ...HANDS.slice(0, 2)];
+    return [...COOKING_GENERIC.slice(0, 3), ...HANDS.slice(0, 2)];
   }
   return [...HANDS];
+}
+
+/** Rotate pool by prompt salt so every freeform topic gets a unique order. */
+export function uniquePool(pool: string[], salt: number): string[] {
+  if (pool.length < 2) return pool;
+  const out = [...pool];
+  const n = out.length;
+  // deterministic shuffle
+  let s = salt || 1;
+  for (let i = n - 1; i > 0; i--) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 export function frameAt(
@@ -101,6 +153,9 @@ export function studioBackground(
 ): string {
   const blob = `${topic ?? ""} ${craftType ?? ""}`;
   if (craftType === "cooking" || isCookingTopic(blob, craftType)) {
+    const family = cookingFamilyFromTopic(topic ?? "");
+    if (family === "baking") return "/guide/baking/cookies-tray.jpg";
+    if (family === "pasta") return "/guide/pasta/spaghetti-plate.jpg";
     return "/guide/demo-cooking-stove.jpg";
   }
   if (craftType === "first-aid" || isFirstAidTopic(blob, craftType)) {
@@ -116,6 +171,13 @@ export function usesCookingActionVideo(craftType?: CraftTypeId, topic?: string):
   return isCookingTopic(`${topic ?? ""}`, craftType);
 }
 
+/** Unique action clip per cooking family — never one generic video for all prompts. */
+export function cookingActionSrc(topic?: string): string {
+  const family = cookingFamilyFromTopic(topic ?? "");
+  if (family === "baking") return BAKING_ACTION_VIDEO;
+  return PASTA_ACTION_VIDEO;
+}
+
 /** Stable per-prompt salt so freeform clips cycle uniquely. */
 export function promptSalt(topic: string): number {
   let h = 0;
@@ -126,13 +188,16 @@ export function promptSalt(topic: string): number {
 export function cookingActionLabel(
   chapterTitle: string,
   annotation: string,
+  topic?: string,
 ): string {
-  const blob = `${chapterTitle} ${annotation}`.toLowerCase();
+  const blob = `${chapterTitle} ${annotation} ${topic ?? ""}`.toLowerCase();
+  if (/bake|oven|cookie|dough|scoop|tray|brownie/.test(blob)) return "BAKE";
   if (/boil|water|pot/.test(blob)) return "BOIL";
-  if (/stir|toss|mix/.test(blob)) return "STIR";
+  if (/stir|toss|mix|cream/.test(blob)) return "STIR";
   if (/simmer|sauce|heat|pan|skillet/.test(blob)) return "SIMMER";
   if (/chop|cut|dice|board|mise/.test(blob)) return "CHOP";
-  if (/bake|oven|cookie/.test(blob)) return "BAKE";
-  if (/plate|serve|garnish|finish/.test(blob)) return "PLATE";
+  if (/plate|serve|garnish|finish|cool/.test(blob)) return "PLATE";
+  const family = cookingFamilyFromTopic(topic ?? "");
+  if (family === "baking") return "BAKE";
   return "COOK";
 }

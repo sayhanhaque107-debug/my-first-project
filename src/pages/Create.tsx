@@ -48,7 +48,10 @@ export function Create() {
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const varieties = useMemo(() => varietiesFor(craftType), [craftType]);
+  const varieties = useMemo(
+    () => varietiesFor(craftType, topic),
+    [craftType, topic],
+  );
   const selectedVariety: VarietyOption | null =
     varieties.find((v) => v.id === varietyId) ?? varieties[0] ?? null;
 
@@ -88,7 +91,7 @@ export function Create() {
   };
 
   const goVariety = () => {
-    const opts = varietiesFor(craftType);
+    const opts = varietiesFor(craftType, topic);
     setVarietyId(opts[0]?.id ?? null);
     if (opts.length > 1) setStep("variety");
     else setStep("voice");

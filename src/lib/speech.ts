@@ -34,14 +34,11 @@ export function speak(
     onEnd?: () => void;
   },
 ) {
-  // Playback policy: neural human voice owns how-to audio.
-  // Browser SpeechSynthesis is disabled during player sessions (no robot / no echo).
+  // Skip if neural audio currently owns the speaker (prevents echo).
   if (humanOwns) {
     opts?.onEnd?.();
     return;
   }
-  // Soft-disable: do not speak unless an explicit non-player caller clears the gate.
-  // How-to playback never reaches here via speakHuman anymore.
   if (!canSpeak() || !text.trim()) {
     opts?.onEnd?.();
     return;

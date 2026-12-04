@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ExternalLink,
   FileCode2,
+  Globe,
   MonitorSmartphone,
   ShieldAlert,
   ShieldCheck,
@@ -11,6 +13,7 @@ import {
 import { StepIndicator } from "../components/StepIndicator";
 import { checkContentSafety } from "../lib/contentSafety";
 import { formatClock } from "../lib/mockPipeline";
+import { speakHuman, stopHumanVoice } from "../lib/humanVoice";
 import { loadPrefs, savePrefs } from "../lib/userPrefs";
 
 const DURATIONS = [
@@ -21,15 +24,14 @@ const DURATIONS = [
 ] as const;
 
 type GuideKind = "gpu" | "roblox" | "generic";
-
 type Phase = "terms" | "goal" | "consent" | "active" | "ended";
 
 const GPU_STEPS = [
-  "Open Device Manager / Settings → Display / Graphics",
-  "Identify your GPU (NVIDIA / AMD / Intel)",
-  "Download the official driver package (sandbox demo)",
-  "Run the installer · reboot when prompted",
-  "Verify in Settings that the new driver version shows",
+  "In Chrome, open a new tab and go to your GPU maker’s driver site",
+  "Search your exact graphics card model",
+  "Download the official driver for your OS",
+  "Run the installer from your Downloads folder",
+  "Restart when prompted, then confirm the new driver version",
 ];
 
 const ROBLOX_GAMES = [
@@ -38,6 +40,20 @@ const ROBLOX_GAMES = [
   { id: "rpg", label: "Simple RPG", scaffold: "RpgStarter" },
   { id: "simulator", label: "Simulator", scaffold: "SimulatorStarter" },
 ];
+
+function openChromeUrl(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function downloadTextFile(filename: string, body: string) {
+  const blob = new Blob([body], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export function ScreenControl() {
   const prefs = loadPrefs();
@@ -56,6 +72,9 @@ export function ScreenControl() {
   const [robloxGame, setRobloxGame] = useState(ROBLOX_GAMES[0].id);
   const [error, setError] = useState<string | null>(null);
   const [scaffoldLog, setScaffoldLog] = useState<string[]>([]);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const canAcceptTerms = liabilityAck && ageAck;
   const canStart = shareAck && controlAck;
@@ -71,37 +90,41 @@ export function ScreenControl() {
     if (guideKind === "gpu") {
       return GPU_STEPS.map((text, i) => ({
         text,
-        cursor: { left: `${18 + (i % 4) * 14}%`, top: `${36 + (i % 3) * 12}%` },
-        bubble: { left: `${28 + (i % 3) * 10}%`, top: `${24 + (i % 4) * 10}%` },
-        windowShift: `translate(${(i % 3) * 4}px, ${(i % 2) * -4}px)`,
+        cursor: { left: `${22 + (i % 4) * 12}%`, top: `${34 + (i % 3) * 14}%` },
+        bubble: { left: `${10 + (i % 3) * 8}%`, top: `${14 + (i % 4) * 10}%` },
       }));
     }
     if (guideKind === "roblox") {
       return [
-        `Create place · game type: ${roblox.label}`,
-        `Scaffold folder: /sandbox/${roblox.scaffold}/`,
-        `Add StarterPlayerScripts · ServerScriptService stubs`,
-        `Write README with build steps for ${roblox.label}`,
-        "Open the project checklist and verify scripts compile (demo)",
+        "Open create.roblox.com in Chrome (we can open it for you)",
+        `Start a new place · game type: ${roblox.label}`,
+        "Download the starter scripts Helper prepared for this game type",
+        "In Roblox Studio, paste ServerScriptService + StarterPlayer scripts",
+        "Playtest in Studio, then publish when it feels solid",
       ].map((text, i) => ({
         text,
-        cursor: { left: `${22 + i * 8}%`, top: `${40 + (i % 3) * 8}%` },
-        bubble: { left: `${30 + (i % 2) * 12}%`, top: `${26 + i * 6}%` },
-        windowShift: `translate(${i % 2 ? 8 : -6}px, ${i % 3}px)`,
+        cursor: { left: `${20 + i * 9}%`, top: `${36 + (i % 3) * 10}%` },
+        bubble: { left: `${8 + (i % 2) * 10}%`, top: `${12 + i * 7}%` },
       }));
     }
     return [
-      "Opening the next step…",
-      "Highlighting the control to click…",
-      "Confirming the action…",
-      "Checking the result…",
+      "Share your Chrome tab or window so Helper can see it",
+      "Follow the highlight — click the control we call out",
+      "Confirm the change in Chrome, then move to the next step",
+      "Check the result, then we continue until the timer ends",
     ].map((text, i) => ({
       text,
-      cursor: { left: `${18 + i * 12}%`, top: `${42 + (i % 2) * 10}%` },
-      bubble: { left: `${28 + i * 6}%`, top: `${28 + i * 8}%` },
-      windowShift: `translate(${i * 3}px, ${i % 2 ? -4 : 4}px)`,
+      cursor: { left: `${18 + i * 14}%`, top: `${40 + (i % 2) * 12}%` },
+      bubble: { left: `${10 + i * 6}%`, top: `${16 + i * 8}%` },
     }));
-  }, [guideKind, roblox.label, roblox.scaffold]);
+  }, [guideKind, roblox.label]);
+
+  const stopShare = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    stopHumanVoice();
+  };
 
   useEffect(() => {
     if (phase !== "active") return;
@@ -109,6 +132,7 @@ export function ScreenControl() {
       setRemaining((r) => {
         if (r <= 1) {
           window.clearInterval(id);
+          stopShare();
           setPhase("ended");
           return 0;
         }
@@ -116,15 +140,26 @@ export function ScreenControl() {
       });
     }, 1000);
     return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
   useEffect(() => {
     if (phase !== "active") return;
     const id = window.setInterval(() => {
       setStep((s) => (s + 1) % guidance.length);
-    }, 2800);
+    }, 3200);
     return () => window.clearInterval(id);
   }, [phase, guidance.length]);
+
+  useEffect(() => {
+    if (phase !== "active") return;
+    const line = guidance[step % guidance.length]?.text;
+    if (!line) return;
+    void speakHuman(line, { gender: prefs.voiceGender, language: prefs.voiceLanguage });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, step]);
+
+  useEffect(() => () => stopShare(), []);
 
   const acceptTerms = () => {
     if (!canAcceptTerms) return;
@@ -143,25 +178,71 @@ export function ScreenControl() {
     let kind: GuideKind = "generic";
     if (/gpu|graphics|driver|nvidia|amd|video\s*card/i.test(blob)) kind = "gpu";
     else if (/roblox|luau|game\s*studio/i.test(blob)) kind = "roblox";
-    else if (/wifi|printer|dns|troubleshoot|fix/i.test(blob)) kind = "generic";
     setGuideKind(kind);
 
     if (kind === "roblox") {
       setScaffoldLog([
-        `mkdir -p /sandbox/${roblox.scaffold}/{ServerScriptService,StarterPlayerScripts,ReplicatedStorage}`,
-        `write /sandbox/${roblox.scaffold}/README.md — ${roblox.label} starter`,
-        `write /sandbox/${roblox.scaffold}/ServerScriptService/Bootstrap.server.lua`,
-        `write /sandbox/${roblox.scaffold}/StarterPlayerScripts/ClientBoot.client.lua`,
+        `${roblox.scaffold}/README.md`,
+        `${roblox.scaffold}/ServerScriptService/Bootstrap.server.lua`,
+        `${roblox.scaffold}/StarterPlayerScripts/ClientBoot.client.lua`,
       ]);
     } else if (kind === "gpu") {
-      setScaffoldLog([
-        "Saved: /sandbox/gpu-fix/driver-checklist.md",
-        "Saved: /sandbox/gpu-fix/safe-install-notes.txt",
-      ]);
+      setScaffoldLog(["gpu-fix-checklist.txt"]);
     } else {
-      setScaffoldLog(["Saved: /sandbox/howto/session-notes.md"]);
+      setScaffoldLog(["chrome-howto-notes.txt"]);
     }
     setPhase("consent");
+  };
+
+  const startChromeSession = async () => {
+    setShareError(null);
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setShareError(
+        "This browser can’t share a window. Open Helper.AI in Google Chrome, then try again.",
+      );
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          // Prefer a Chrome tab / window the user picks
+          displaySurface: "browser",
+        } as MediaTrackConstraints,
+        audio: false,
+      });
+      streamRef.current = stream;
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        stopShare();
+        setPhase("ended");
+        setRemaining(0);
+      });
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => undefined);
+      }
+      setRemaining(duration);
+      setStep(0);
+      setPhase("active");
+
+      // Open real Chrome destinations for the task
+      if (guideKind === "gpu") {
+        openChromeUrl("https://www.nvidia.com/Download/index.aspx");
+      } else if (guideKind === "roblox") {
+        openChromeUrl("https://create.roblox.com/");
+        downloadTextFile(
+          `${roblox.scaffold}-Bootstrap.server.lua`,
+          `-- ${roblox.label} starter (Helper.AI)\nprint("Bootstrap for ${roblox.label}")\n`,
+        );
+        downloadTextFile(
+          `${roblox.scaffold}-ClientBoot.client.lua`,
+          `-- ${roblox.label} client boot\nprint("Client ready")\n`,
+        );
+      }
+    } catch {
+      setShareError(
+        "Screen share was cancelled. Pick a Chrome tab or Chrome window when the browser asks.",
+      );
+    }
   };
 
   const guide = guidance[step % guidance.length];
@@ -172,8 +253,8 @@ export function ScreenControl() {
       <header className="page-header">
         <h1>Screen Helper</h1>
         <p>
-          Guided desktop how-tos in a sandbox — GPU drivers, Roblox Studio
-          scaffolding, and more. Terms required before any control simulation.
+          Guides you in <strong>your real Google Chrome</strong> — you share a
+          Chrome tab or window, Helper overlays steps, and opens the right pages.
         </p>
       </header>
 
@@ -194,24 +275,22 @@ export function ScreenControl() {
             </h2>
             <div className="terms-scroll">
               <p>
-                <strong>Helper.AI Screen Helper</strong> is a <em>simulated</em>{" "}
-                in-browser guide. It does <strong>not</strong> take real operating-system
-                control, install real drivers, escalate privileges, or access files outside
-                this app’s demo sandbox.
+                <strong>Helper.AI Screen Helper</strong> works with{" "}
+                <em>your real Chrome</em>. You choose which Chrome tab or window
+                to share. Helper shows that live view with step overlays and can
+                open helpful pages in new Chrome tabs.
               </p>
               <p>
-                You remain responsible for actions you take on your own device. Helper.AI,
-                its operators, and affiliates are <strong>not liable</strong> for data loss,
-                hardware damage, account bans, third-party software issues, or any claim
-                arising from following demo guidance. You may be asked to confirm this again
-                before a live assist product ships — without acceptance, screen control is
-                unavailable.
+                Helper cannot silently take over your mouse or install software
+                without you. You stay in control. Helper.AI and its operators are{" "}
+                <strong>not liable</strong> for data loss, hardware issues, account
+                bans, or anything that happens when you follow on-screen guidance.
               </p>
               <ul>
                 <li>Ages 9+ only. No sexual, harmful, or illegal requests.</li>
-                <li>No malware, ransomware, credential theft, or privilege-escalation tooling.</li>
-                <li>Roblox / GPU flows scaffold <em>demo project files</em> in-app only.</li>
-                <li>You can end a session anytime; the timer also auto-releases control.</li>
+                <li>No malware, ransomware, credential theft, or privilege escalation.</li>
+                <li>Use Google Chrome for the best screen-share experience.</li>
+                <li>You can end a session anytime; the timer also stops sharing.</li>
               </ul>
             </div>
             <div className="consent-box" style={{ marginTop: "1rem" }}>
@@ -251,11 +330,13 @@ export function ScreenControl() {
             </div>
           </div>
           <div className="panel">
-            <p className="badge">Why this gate</p>
+            <p className="badge">
+              <Globe size={14} /> Real Chrome
+            </p>
             <p style={{ color: "var(--mist-dim)", lineHeight: 1.55, margin: "0.6rem 0 0" }}>
-              Screen control products need explicit consent. We show clear terms up front so
-              you understand the demo is sandboxed — and so you are not surprised by what
-              “Take Control” means.
+              When you tap Start, Chrome asks which tab or window to share. Pick
+              your Chrome window — not a fake desktop. Helper watches that live
+              view and talks you through each click.
             </p>
           </div>
         </div>
@@ -264,7 +345,7 @@ export function ScreenControl() {
       {phase === "goal" && (
         <div className="panel">
           <p className="badge">
-            <MonitorSmartphone size={14} /> What should Helper guide?
+            <MonitorSmartphone size={14} /> What should Helper guide in Chrome?
           </p>
           <div className="field" style={{ marginTop: "0.75rem" }}>
             <label htmlFor="assist-goal">Describe the task</label>
@@ -300,7 +381,7 @@ export function ScreenControl() {
                     onClick={() => setRobloxGame(g.id)}
                   >
                     <strong>{g.label}</strong>
-                    <span>Scaffold {g.scaffold}</span>
+                    <span>Starter files for {g.scaffold}</span>
                   </button>
                 ))}
               </div>
@@ -350,7 +431,7 @@ export function ScreenControl() {
                 margin: "0.45rem 0 0.7rem",
               }}
             >
-              Duration + explicit control
+              Duration + Chrome share
             </h2>
             <p style={{ color: "var(--mist-dim)", margin: 0, lineHeight: 1.5 }}>
               Guide: <strong style={{ color: "var(--mist)" }}>{goal || "general assist"}</strong>
@@ -374,7 +455,7 @@ export function ScreenControl() {
                 >
                   <strong>{d.label}</strong>
                   <span style={{ fontSize: "0.72rem", color: "var(--mist-dim)" }}>
-                    {d.demo ? "demo-friendly" : "full length"}
+                    {d.demo ? "quick" : "full length"}
                   </span>
                 </button>
               ))}
@@ -383,7 +464,7 @@ export function ScreenControl() {
             {scaffoldLog.length > 0 && (
               <div className="scaffold-box">
                 <p className="badge">
-                  <FileCode2 size={14} /> Sandbox files
+                  <FileCode2 size={14} /> Files Helper will download
                 </p>
                 <ul>
                   {scaffoldLog.map((line) => (
@@ -403,8 +484,8 @@ export function ScreenControl() {
                   onChange={(e) => setShareAck(e.target.checked)}
                 />
                 <span>
-                  I agree to <strong style={{ color: "var(--mist)" }}>share my screen</strong>{" "}
-                  (simulated) for the selected duration.
+                  I will share my <strong style={{ color: "var(--mist)" }}>real Chrome</strong>{" "}
+                  tab or window for the selected duration.
                 </span>
               </label>
               <label className="consent-check">
@@ -414,26 +495,28 @@ export function ScreenControl() {
                   onChange={(e) => setControlAck(e.target.checked)}
                 />
                 <span>
-                  I grant{" "}
-                  <strong style={{ color: "var(--mist)" }}>temporary control</strong> until
-                  the timer ends. I can stop early anytime.
+                  I want Helper to{" "}
+                  <strong style={{ color: "var(--mist)" }}>guide me live</strong> with
+                  overlays and page opens until the timer ends. I can stop anytime.
                 </span>
               </label>
             </div>
+
+            {shareError && (
+              <p role="alert" className="error-banner">
+                {shareError}
+              </p>
+            )}
 
             <div className="actions-row">
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={!canStart}
-                onClick={() => {
-                  setRemaining(duration);
-                  setStep(0);
-                  setPhase("active");
-                }}
+                onClick={() => void startChromeSession()}
               >
-                <MonitorSmartphone size={18} />
-                Start {selected.label} session
+                <Globe size={18} />
+                Share Chrome · start {selected.label}
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => setPhase("goal")}>
                 Back
@@ -453,10 +536,10 @@ export function ScreenControl() {
                 lineHeight: 1.6,
               }}
             >
-              <li>Live countdown for the duration you picked</li>
-              <li>“Agent driving” cursor on a mock desktop</li>
-              <li>Guidance bubbles for each simulated action</li>
-              <li>Sandbox file scaffolding for Roblox / GPU demos</li>
+              <li>Chrome’s share picker — choose a Chrome tab or window</li>
+              <li>Your real Chrome screen live inside Helper</li>
+              <li>Step bubbles + spoken guidance on what to click</li>
+              <li>New Chrome tabs opened for drivers / Roblox Create when needed</li>
               <li>Automatic stop when time is up</li>
             </ul>
           </div>
@@ -467,7 +550,7 @@ export function ScreenControl() {
         <div style={{ display: "grid", gap: "1rem" }}>
           <div className="panel" style={{ textAlign: "center" }}>
             <p className="badge">
-              {phase === "active" ? "Session live" : "Session ended"}
+              {phase === "active" ? "Chrome session live" : "Session ended"}
             </p>
             <div
               className="timer-ring"
@@ -477,22 +560,43 @@ export function ScreenControl() {
               <div>
                 <strong>{formatClock(remaining)}</strong>
                 <div style={{ color: "var(--mist-dim)", fontSize: "0.85rem" }}>
-                  {phase === "active" ? "remaining" : "control released"}
+                  {phase === "active" ? "remaining" : "share stopped"}
                 </div>
               </div>
             </div>
             <div className="actions-row" style={{ justifyContent: "center" }}>
               {phase === "active" ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setPhase("ended");
-                    setRemaining(0);
-                  }}
-                >
-                  End control now
-                </button>
+                <>
+                  {guideKind === "gpu" && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => openChromeUrl("https://www.nvidia.com/Download/index.aspx")}
+                    >
+                      <ExternalLink size={16} /> NVIDIA drivers
+                    </button>
+                  )}
+                  {guideKind === "roblox" && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => openChromeUrl("https://create.roblox.com/")}
+                    >
+                      <ExternalLink size={16} /> Open Roblox Create
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      stopShare();
+                      setPhase("ended");
+                      setRemaining(0);
+                    }}
+                  >
+                    End session now
+                  </button>
+                </>
               ) : (
                 <>
                   <button
@@ -516,8 +620,10 @@ export function ScreenControl() {
             </div>
           </div>
 
-          <div className="demo-desktop" aria-label="Simulated remote assist desktop">
-            {phase === "active" && <div className="agent-banner">Helper.AI is driving</div>}
+          <div className="demo-desktop chrome-live" aria-label="Live Chrome share">
+            {phase === "active" && (
+              <div className="agent-banner">Guiding your Chrome · follow the steps</div>
+            )}
             <div className="demo-desktop-bar">
               <i />
               <i />
@@ -529,60 +635,23 @@ export function ScreenControl() {
                   color: "var(--mist-dim)",
                 }}
               >
-                Shared desktop (demo) · {guideKind}
+                Live Chrome · {guideKind}
               </span>
             </div>
-            <div className="demo-canvas">
-              <div
-                className="demo-window"
-                style={{
-                  transform: phase === "active" ? guide.windowShift : undefined,
-                }}
-              >
-                <h4 style={{ margin: "0 0 0.45rem" }}>
-                  {guideKind === "roblox"
-                    ? `Roblox · ${roblox.label}`
-                    : guideKind === "gpu"
-                      ? "GPU / drivers"
-                      : "Guided workspace"}
-                </h4>
-                <p style={{ margin: 0, color: "var(--mist-dim)", fontSize: "0.9rem" }}>
-                  {goal || "Step checklist · live assist"}
-                </p>
-                <div
-                  style={{
-                    marginTop: "0.85rem",
-                    height: 8,
-                    borderRadius: 999,
-                    background: "rgba(232,168,124,0.2)",
-                    overflow: "hidden",
-                  }}
-                >
-                  <motion.div
-                    style={{ height: "100%", background: "var(--teal)" }}
-                    animate={
-                      phase === "active"
-                        ? { width: ["20%", "55%", "78%", "92%"] }
-                        : { width: "100%" }
-                    }
-                    transition={
-                      phase === "active"
-                        ? { duration: 10, repeat: Infinity, ease: "easeInOut" }
-                        : { duration: 0.4 }
-                    }
-                  />
-                </div>
-                {scaffoldLog.length > 0 && (
-                  <ul className="scaffold-live">
-                    {scaffoldLog.slice(0, 3).map((l) => (
-                      <li key={l}>{l}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+            <div className="demo-canvas chrome-canvas">
+              <video
+                ref={videoRef}
+                className="chrome-share-video"
+                playsInline
+                muted
+                autoPlay
+              />
+              {!streamRef.current && phase === "ended" && (
+                <div className="chrome-share-fallback">Chrome share ended.</div>
+              )}
 
               <AnimatePresence>
-                {phase === "active" && (
+                {phase === "active" && guide && (
                   <>
                     <motion.div
                       className="agent-cursor"
@@ -607,9 +676,9 @@ export function ScreenControl() {
               {phase === "ended" && (
                 <div
                   className="guidance-bubble"
-                  style={{ left: "20%", top: "40%", maxWidth: 280 }}
+                  style={{ left: "18%", top: "40%", maxWidth: 300 }}
                 >
-                  Timer ended. Screen control has been released.
+                  Timer ended. Chrome share has been stopped.
                 </div>
               )}
             </div>

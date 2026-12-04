@@ -17,12 +17,13 @@ import {
 import type { ProblemAnalysis } from "../lib/types";
 import { chapterAt, formatClock } from "../lib/mockPipeline";
 import {
-  COOKING_ACTION_VIDEO,
   cookingActionLabel,
+  cookingActionSrc,
   frameAt,
   framePoolFor,
   promptSalt,
   studioBackground,
+  uniquePool,
   usesCookingActionVideo,
 } from "../lib/demoFrames";
 import {
@@ -86,13 +87,24 @@ export function LongFormPlayer({
   const pct = totalSec ? (elapsed / totalSec) * 100 : 0;
   const salt = useMemo(() => promptSalt(title + category), [title, category]);
   const pool = useMemo(
-    () => framePoolFor(topicMode, category, title, craftType),
-    [topicMode, category, title, craftType],
+    () =>
+      uniquePool(
+        framePoolFor(topicMode, category, title, craftType),
+        salt,
+      ),
+    [topicMode, category, title, craftType, salt],
   );
   const frame = frameAt(pool, pos.index, pos.beatIndex + cutTick, salt);
   const bg = studioBackground(topicMode, craftType, title);
   const cookingVideo = usesCookingActionVideo(craftType, title);
-  const actionChip = cookingActionLabel(pos.chapter.title, pos.beat.annotation);
+  const actionSrc = cookingActionSrc(title);
+  // Alternate action video with face stills so faces stay visible + motion unique
+  const showActionClip = cookingVideo && cutTick % 2 === 1;
+  const actionChip = cookingActionLabel(
+    pos.chapter.title,
+    pos.beat.annotation,
+    title,
+  );
 
   useEffect(() => {
     resetSessionGender();
@@ -115,12 +127,14 @@ export function LongFormPlayer({
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !cookingVideo) return;
-    if (playing) {
+    v.src = actionSrc;
+    v.load();
+    if (playing && showActionClip) {
       void v.play().catch(() => undefined);
     } else {
       v.pause();
     }
-  }, [playing, cookingVideo]);
+  }, [playing, cookingVideo, actionSrc, showActionClip]);
 
   useEffect(() => {
     if (!playing) {
@@ -249,45 +263,46 @@ export function LongFormPlayer({
       onClick={bumpChrome}
     >
       <div className="theater-stage" style={{ backgroundImage: `url(${bg})` }}>
-        {cookingVideo ? (
+        {cookingVideo && (
           <video
             ref={videoRef}
-            className="theater-action-video"
-            src={COOKING_ACTION_VIDEO}
+            className={`theater-action-video${showActionClip ? " is-on" : " is-off"}`}
+            src={actionSrc}
             muted
             loop
             playsInline
-            poster="/guide/demo-cooking-stove.jpg"
+            poster={frame}
           />
-        ) : (
-          <AnimatePresence mode="wait">
+        )}
+        <AnimatePresence mode="wait">
+          {(!cookingVideo || !showActionClip) && (
             <motion.img
               key={`${frame}-${cutTick}`}
-              className={`theater-frame mode-${topicMode}`}
+              className={`theater-frame mode-${topicMode}${cookingVideo ? " face-forward" : ""}`}
               src={frame}
               alt=""
               initial={{ opacity: 0.35, scale: 1.04 }}
               animate={{
                 opacity: 1,
-                scale: playing ? 1.05 : 1,
-                x: playing ? [0, -4, 3, 0] : 0,
-                y: playing ? [0, 2, -2, 0] : 0,
+                scale: playing ? 1.06 : 1,
+                x: playing ? [0, -5, 4, 0] : 0,
+                y: playing ? [0, 3, -3, 0] : 0,
               }}
               exit={{ opacity: 0 }}
               transition={{
-                opacity: { duration: 0.4 },
+                opacity: { duration: 0.35 },
                 scale: {
-                  duration: 2.2,
+                  duration: 2.0,
                   repeat: playing ? Infinity : 0,
                   repeatType: "mirror",
                 },
-                x: { duration: 3.2, repeat: playing ? Infinity : 0, ease: "easeInOut" },
-                y: { duration: 2.8, repeat: playing ? Infinity : 0, ease: "easeInOut" },
+                x: { duration: 2.8, repeat: playing ? Infinity : 0, ease: "easeInOut" },
+                y: { duration: 2.4, repeat: playing ? Infinity : 0, ease: "easeInOut" },
               }}
               draggable={false}
             />
-          </AnimatePresence>
-        )}
+          )}
+        </AnimatePresence>
 
         {(cookingVideo || craftType === "cooking") && (
           <div className="action-chip" aria-live="polite">

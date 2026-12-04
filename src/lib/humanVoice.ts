@@ -1,6 +1,6 @@
 import type { VoiceGender, VoiceLanguage } from "./userPrefs";
 import { resolveGender } from "./userPrefs";
-import { setHumanOwnsSpeaker, stopSpeaking } from "./speech";
+import { setHumanOwnsSpeaker, speak as speakBrowser, stopSpeaking } from "./speech";
 
 export type SpeakOpts = {
   gender: VoiceGender;
@@ -101,14 +101,14 @@ function playUrl(url: string, onEnd?: () => void) {
 }
 
 /**
- * Neural human voice ONLY (Edge /__voice).
- * Never falls back to browser SpeechSynthesis during playback (no robot / no echo).
+ * Prefer Edge neural via /__voice (local Vite). On published hosting that
+ * endpoint is missing — fall back to the best available browser voice so
+ * playback is never silent.
  */
 export async function speakHuman(text: string, opts: SpeakOpts) {
   const gender = sessionResolvedGender(opts.gender);
   const voice = edgeVoiceName(opts.language, gender);
 
-  // Cancel any stray browser TTS before neural owns the speaker
   stopSpeaking();
   setHumanOwnsSpeaker(true);
 
@@ -118,9 +118,14 @@ export async function speakHuman(text: string, opts: SpeakOpts) {
     return;
   }
 
-  // Soft silence if neural unavailable — do NOT use SpeechSynthesis
+  // Last resort: audible browser voice (published builds have no /__voice).
   setHumanOwnsSpeaker(false);
-  opts.onEnd?.();
+  speakBrowser(text, {
+    gender,
+    lang: opts.language,
+    rate: 0.94,
+    onEnd: opts.onEnd,
+  });
 }
 
 export function humanVoiceLabel(

@@ -7,57 +7,82 @@ export type VarietyOption = {
   blurb: string;
   /** Appended into the locked topic string for unique scripts/visuals */
   topicHint: string;
+  /** Optional family tag for cooking: pasta | baking | other */
+  family?: "pasta" | "baking" | "other";
 };
+
+const COOKING_PASTA: VarietyOption[] = [
+  {
+    id: "pasta-spaghetti",
+    label: "Spaghetti",
+    blurb: "Long strands · boil → sauce → toss",
+    topicHint: "spaghetti pasta with tomato sauce",
+    family: "pasta",
+  },
+  {
+    id: "pasta-penne",
+    label: "Penne",
+    blurb: "Tube pasta · al dente · toss in pan",
+    topicHint: "penne pasta simmered in skillet sauce",
+    family: "pasta",
+  },
+  {
+    id: "pasta-fettuccine",
+    label: "Fettuccine",
+    blurb: "Wide ribbons · cream or oil finish",
+    topicHint: "fettuccine pasta with cream sauce",
+    family: "pasta",
+  },
+  {
+    id: "pasta-macaroni",
+    label: "Macaroni",
+    blurb: "Elbows · cheese sauce bake option",
+    topicHint: "macaroni pasta with cheese sauce",
+    family: "pasta",
+  },
+];
+
+const COOKING_BAKING: VarietyOption[] = [
+  {
+    id: "bake-choc-chip",
+    label: "Chocolate chip cookies",
+    blurb: "Cream butter · scoop · bake golden",
+    topicHint: "baking chocolate chip cookies from scratch",
+    family: "baking",
+  },
+  {
+    id: "bake-sugar",
+    label: "Sugar cookies",
+    blurb: "Roll · cut · bake · cool",
+    topicHint: "baking classic sugar cookies",
+    family: "baking",
+  },
+  {
+    id: "bake-oatmeal",
+    label: "Oatmeal cookies",
+    blurb: "Oats · mix · scoop · bake",
+    topicHint: "baking oatmeal cookies",
+    family: "baking",
+  },
+  {
+    id: "bake-brownies",
+    label: "Brownies",
+    blurb: "Melt · mix · bake squares",
+    topicHint: "baking chocolate brownies",
+    family: "baking",
+  },
+];
 
 export const VARIETY_BY_CRAFT: Partial<Record<CraftTypeId, VarietyOption[]>> = {
   cooking: [
-    {
-      id: "pasta-spaghetti",
-      label: "Spaghetti",
-      blurb: "Long strands · boil → sauce → toss",
-      topicHint: "spaghetti pasta with tomato sauce",
-    },
-    {
-      id: "pasta-penne",
-      label: "Penne",
-      blurb: "Tube pasta · al dente · toss in pan",
-      topicHint: "penne pasta simmered in skillet sauce",
-    },
-    {
-      id: "pasta-fettuccine",
-      label: "Fettuccine",
-      blurb: "Wide ribbons · cream or oil finish",
-      topicHint: "fettuccine pasta with cream sauce",
-    },
-    {
-      id: "pasta-macaroni",
-      label: "Macaroni",
-      blurb: "Elbows · cheese sauce bake option",
-      topicHint: "macaroni pasta with cheese sauce",
-    },
-    {
-      id: "bake-choc-chip",
-      label: "Chocolate chip cookies",
-      blurb: "Cream butter · scoop · bake golden",
-      topicHint: "baking chocolate chip cookies from scratch",
-    },
-    {
-      id: "bake-sugar",
-      label: "Sugar cookies",
-      blurb: "Roll · cut · bake · cool",
-      topicHint: "baking classic sugar cookies",
-    },
-    {
-      id: "bake-oatmeal",
-      label: "Oatmeal cookies",
-      blurb: "Oats · mix · scoop · bake",
-      topicHint: "baking oatmeal cookies",
-    },
+    ...COOKING_PASTA,
+    ...COOKING_BAKING,
     {
       id: "cook-custom",
       label: "Custom kitchen topic",
       blurb: "Use your freeform prompt as written",
       topicHint: "",
+      family: "other",
     },
   ],
   "paper-star": [
@@ -180,8 +205,62 @@ export const VARIETY_BY_CRAFT: Partial<Record<CraftTypeId, VarietyOption[]>> = {
   ],
 };
 
-export function varietiesFor(craft: CraftTypeId): VarietyOption[] {
-  return VARIETY_BY_CRAFT[craft] ?? VARIETY_BY_CRAFT.custom ?? [];
+export function cookingFamilyFromTopic(
+  topic: string,
+): "pasta" | "baking" | "other" {
+  const t = topic.toLowerCase();
+  if (
+    /cookie|bake|baking|brownie|dough|oven|pastry|muffin|cupcake|flour|sugar\s*cookie/i.test(
+      t,
+    )
+  ) {
+    return "baking";
+  }
+  if (
+    /pasta|spaghetti|penne|fettuccine|macaroni|noodle|lasagna|ravioli|al\s*dente/i.test(
+      t,
+    )
+  ) {
+    return "pasta";
+  }
+  return "other";
+}
+
+/** Filter varieties by craft + freeform topic (cookies → baking only, etc.). */
+export function varietiesFor(
+  craft: CraftTypeId,
+  topic = "",
+): VarietyOption[] {
+  const all = VARIETY_BY_CRAFT[craft] ?? VARIETY_BY_CRAFT.custom ?? [];
+  if (craft !== "cooking") return all;
+
+  const family = cookingFamilyFromTopic(topic);
+  if (family === "baking") {
+    return [
+      ...COOKING_BAKING,
+      {
+        id: "cook-custom",
+        label: "Custom baking topic",
+        blurb: "Keep your freeform baking prompt",
+        topicHint: "",
+        family: "baking",
+      },
+    ];
+  }
+  if (family === "pasta") {
+    return [
+      ...COOKING_PASTA,
+      {
+        id: "cook-custom",
+        label: "Custom pasta topic",
+        blurb: "Keep your freeform pasta prompt",
+        topicHint: "",
+        family: "pasta",
+      },
+    ];
+  }
+  // Ambiguous cooking prompt: show both families, custom last
+  return all;
 }
 
 export function lockTopicWithVariety(
@@ -192,7 +271,6 @@ export function lockTopicWithVariety(
   const base = baseTopic.trim();
   const hint = variety?.topicHint?.trim() ?? "";
   if (!hint) return base || craft;
-  // Keep subtype inside the same topic family — never invent a cross-craft phrase.
   if (!base) return hint;
   if (base.toLowerCase().includes(hint.toLowerCase().slice(0, 12))) return base;
   return `${base} — focusing on ${hint}`;
